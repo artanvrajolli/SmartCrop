@@ -4,279 +4,823 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SmartCrop</title>
+    <title>SmartCrop — AI-Assisted Image Cropper</title>
+    <link rel="icon" href="./favicon.ico">
     <link href="https://fonts.cdnfonts.com/css/poppins" rel="stylesheet" />
     <link rel="stylesheet" href="./style.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.css">
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('theme');
+                var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+                if (dark) document.documentElement.classList.add('dark');
+            } catch (e) {}
+        })();
+    </script>
 </head>
 
-<body x-data="cropperData">
-    <div style="height:100svh" class="flex px-3 flex-col justify-center items-center w-full bg-custom-handler" x-show="!_hasImage">
-        <h1 class="text-4xl font-bold text-gray-900 relative pb-2">
-            <h1 class="text-4xl pb-2 font-bold text-center text-gray-800 dark:text-stone-300">
-                <template x-for="item,index in 'SmartCrop'" x-key="index">
-                    <span x-html="item"
-                        class="text-transparent bg-clip-text bg-gradient-to-r from-yellow-500 to-yellow-300 dark:to-yellow-500 animate-pulse"
-                        :style="`animation-delay: ${index * 0.2}s`">p</span>
-                </template>
-            </h1>
-            <div class="backdrop-blur p-2 rounded">
-                <div class="grid min-w-[300px]">
-                    <div class="flex dark:text-stone-300 items-center mb-2">
-                        <span x-html="computerIcon" class="me-1 text-2xl"></span>
-                        <span>Upload image from your computer</span>
-                        <span
-                            class="text-xl before:hidden hover:before:block mx-1 relative before:absolute before:text-sm before:w-40 before:border before:bottom-full dark:before:text-black before:bg-white before:text-center before:rounded-md before:-translate-x-1/2 before:content-[attr(data-hover-text)]"
-                            data-hover-text="Your files are stored only in your local machine"
-                            x-html="questionIcon"></span>
-                    </div>
-                    <input hidden type="file" id="file" name="file" accept="image/*" @change="onFileChange">
-                    <label for="file"
-                        class="dark:text-stone-300 text-cneter flex-col text-center flex items-center justify-center cursor-pointer border-2 bg-gray-300 dark:bg-gray-700 rounded border-dashed border-gray-400 px-3 py-2">
-                        <div class="flex items-center ">
-                            <span class="text-2xl me-2" x-html="uploadIcon"></span>
-                            <span>Select Image</span>
-                        </div>
-                        <div class="text-sm font-semibold">or</div>
-                        <div>
-                            <span class="text-sm">Drag and Drop</span>
-                        </div>
-                    </label>
-                    <div class="mt-3 flex items-center dark:text-stone-300">
-                        <span x-html="linkIcon" class="me-1 text-2xl"></span>
-                        <span>Image URL</span>
-                    </div>
-                    <div class="flex">
-                        <input x-ref="inputUrl" placeholder="E.g: http://example.com/image.png" type="text"
-                        @change="setImage(event.target.value,true);"
-                        class="form-input flex-grow dark:text-stone-300 mt-2 border border-sm bg-gray-300 dark:bg-gray-700 px-2 py-1"
-                        pattern="https?://.+" />
-                        <button @click="fetchImageFromPasteButton()" class="bg-blue-400 hover:bg-blue-500 text-white text-sm py-1 px-3 rounded-r mt-2">Paste</button>
-                    </div>
-                </div>
+<body x-data="cropperData" class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 antialiased selection:bg-amber-400/30 selection:text-amber-900 dark:selection:text-amber-200 overflow-x-hidden">
 
-                <div x-show="_inputImage.status === 'loading'"
-                    class="mt-2 dark:text-stone-300 flex justify-center items-center">
-                    <div class="animate-spin me-2 inline-flex">
-                        <span x-html="spinnerIcon"></span>
+    <!-- Global Full-Screen Drag & Drop Overlay -->
+    <div x-cloak
+        x-show="isDragging"
+        x-transition:enter="transition ease-out duration-200"
+        x-transition:enter-start="opacity-0"
+        x-transition:enter-end="opacity-100"
+        x-transition:leave="transition ease-in duration-150"
+        x-transition:leave-start="opacity-100"
+        x-transition:leave-end="opacity-0"
+        class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/60 backdrop-blur-md p-6 pointer-events-none">
+        <div x-show="isDragging"
+            x-transition:enter="transition ease-out duration-200"
+            x-transition:enter-start="opacity-0 scale-90"
+            x-transition:enter-end="opacity-100 scale-100"
+            class="flex flex-col items-center justify-center gap-3 px-10 py-12 rounded-3xl border-2 border-dashed border-amber-400 bg-white/95 dark:bg-slate-900/95 shadow-2xl max-w-md w-full text-center">
+            <div class="w-16 h-16 rounded-2xl bg-amber-100 dark:bg-amber-500/20 text-amber-500 flex items-center justify-center text-3xl animate-bounce"
+                x-html="uploadIcon"></div>
+            <p class="text-xl font-bold text-slate-800 dark:text-white">Drop your image anywhere</p>
+            <p class="text-sm text-slate-500 dark:text-slate-400">PNG, JPG, WebP, or GIF — processed 100% locally in your browser</p>
+        </div>
+    </div>
+
+    <!-- Toast Notifications Stack -->
+    <div x-cloak class="fixed bottom-4 right-4 z-[90] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] sm:w-auto pointer-events-none">
+        <template x-for="toast in toasts" :key="toast.id">
+            <div @click="dismissToast(toast.id)"
+                class="pointer-events-auto cursor-pointer flex items-center gap-2.5 px-4 py-2.5 rounded-xl shadow-lg border backdrop-blur-md text-sm font-medium animate-pop-in transition-all hover:scale-[1.02]"
+                :class="{
+                    'bg-emerald-600/95 border-emerald-400/40 text-white': toast.type === 'success',
+                    'bg-rose-600/95 border-rose-400/40 text-white': toast.type === 'error',
+                    'bg-slate-900/90 dark:bg-slate-800/95 border-slate-700/60 text-white': toast.type === 'info'
+                }">
+                <span class="text-base shrink-0" x-html="toast.type === 'success' ? checkIcon : (toast.type === 'error' ? removeIcon : sparkleIcon)"></span>
+                <span x-text="toast.message"></span>
+            </div>
+        </template>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- LANDING / UPLOAD VIEW                                     -->
+    <!-- ========================================================= -->
+    <main x-cloak
+        x-show="!_hasImage"
+        x-transition:enter="transition ease-out duration-300"
+        x-transition:enter-start="opacity-0 scale-[0.98]"
+        x-transition:enter-end="opacity-100 scale-100"
+        x-transition:leave="transition ease-in duration-200"
+        x-transition:leave-start="opacity-100 scale-100"
+        x-transition:leave-end="opacity-0 scale-[0.98]"
+        class="relative min-h-[100svh] w-full bg-custom-handler flex flex-col items-center justify-between px-4 py-6 sm:py-10 overflow-hidden">
+
+        <!-- Subtle ambient glow blobs -->
+        <div class="pointer-events-none fixed inset-0 overflow-hidden -z-0">
+            <div class="absolute -top-24 -left-24 w-72 h-72 rounded-full bg-amber-400/15 dark:bg-amber-500/10 blur-3xl animate-float-slow"></div>
+            <div class="absolute -bottom-28 -right-24 w-80 h-80 rounded-full bg-sky-400/15 dark:bg-sky-500/10 blur-3xl animate-float-slow" style="animation-delay: 2.5s"></div>
+        </div>
+
+        <!-- Top utility bar -->
+        <header class="relative z-10 w-full max-w-lg flex items-center justify-between animate-fade-in">
+            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-white/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70 backdrop-blur-md text-slate-600 dark:text-slate-300 shadow-sm">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>100% On-Device AI</span>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button type="button"
+                    @click="showShortcuts = true"
+                    title="Keyboard shortcuts (?)"
+                    class="tool-btn w-9 h-9 bg-white/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70 backdrop-blur-md text-slate-600 dark:text-slate-300 hover:text-amber-500 dark:hover:text-amber-400 shadow-sm">
+                    <span class="text-base" x-html="keyboardIcon"></span>
+                </button>
+
+                <button type="button"
+                    @click="toggleTheme()"
+                    :title="theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
+                    class="btn-interactive relative inline-flex items-center gap-1.5 p-1 rounded-full bg-white/85 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/70 backdrop-blur-md shadow-sm cursor-pointer">
+                    <span class="w-7 h-7 rounded-full flex items-center justify-center text-sm transition-all duration-300"
+                        :class="theme === 'light' ? 'bg-amber-400 text-white shadow-sm rotate-0 scale-100' : 'text-slate-400 -rotate-45 scale-90'"
+                        x-html="sunIcon"></span>
+                    <span class="w-7 h-7 rounded-full flex items-center justify-center text-sm transition-all duration-300"
+                        :class="theme === 'dark' ? 'bg-indigo-500 text-white shadow-sm rotate-0 scale-100' : 'text-slate-400 rotate-45 scale-90'"
+                        x-html="moonIcon"></span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Center Hero + Upload Card -->
+        <section class="relative z-10 w-full max-w-lg my-auto py-6 animate-fade-in-up">
+            <!-- Brand Title -->
+            <div class="text-center mb-6">
+                <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight mb-2 select-none">
+                    <span class="brand-gradient text-transparent bg-clip-text bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-500 dark:from-amber-400 dark:via-yellow-300 dark:to-amber-500 animate-shimmer-text">
+                        SmartCrop
+                    </span>
+                </h1>
+                <p class="text-sm sm:text-base text-slate-600 dark:text-slate-400">
+                    Detect objects automatically and crop images with precision.
+                </p>
+            </div>
+
+            <!-- Main Glassmorphic Card -->
+            <div class="bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/5 dark:shadow-black/40 p-5 sm:p-6">
+
+                <!-- Upload Header -->
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                        <span class="text-lg text-amber-500" x-html="computerIcon"></span>
+                        <span>Upload from your device</span>
                     </div>
-                    <span>Loading</span>
-                </div>
-                <div x-show="_inputImage.status === 'error'"
-                    class="mt-2 bg-red-100 dark:bg-red-800 border border-red-400 text-red-700 dark:text-red-200 ps-4 pe-10 py-3 rounded relative"
-                    role="alert">
-                    <strong class="font-bold">Error!</strong>
-                    <span class="block sm:inline" style="word-wrap: break-word;">There was an error processing your
-                        request.</span>
-                    <span @click="_inputImage.status = 'idle'"
-                        class="absolute cursor-pointer top-0 bottom-0 right-0 px-4 py-3">
-                        <span class="text-2xl" x-html="removeIcon"></span>
+                    <span class="group relative inline-flex items-center text-slate-400 hover:text-amber-500 transition-colors cursor-help">
+                        <span class="text-base" x-html="questionIcon"></span>
+                        <span class="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-200 absolute bottom-full right-0 mb-2 w-52 px-3 py-2 rounded-lg text-xs font-normal text-center bg-slate-900 dark:bg-slate-800 text-white shadow-lg border border-slate-700/60 z-20">
+                            Your images stay private and are stored only in your browser's local IndexedDB.
+                        </span>
                     </span>
                 </div>
 
-                <div x-show="recentImages.imagesList.length > 0"
-                    class="dark:border-gray-700 rounded mt-4 py-1 min-w-[300px]">
-                    <div class="flex justify-between items-center">
-                        <div class="me-5 dark:text-stone-300">Recently added local files</div>
-                        <div @click="handleRemoveAllImages"
-                            class="flex text-sm px-1 transition-all py-1 rounded hover:text-stone-100 hover:bg-red-500 text-red-500 dark:text-red-400 items-center font-semibold cursor-pointer">
-                            <span>Clear</span>
-                            <div class="text-xl" x-html="trashIcon"></div>
-                        </div>
+                <!-- Dropzone -->
+                <input hidden type="file" id="file" name="file" accept="image/*" @change="onFileChange">
+                <label for="file"
+                    class="group btn-interactive flex flex-col items-center justify-center gap-2 w-full py-8 px-4 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-amber-400 dark:hover:border-amber-400 bg-slate-50/80 dark:bg-slate-800/50 hover:bg-amber-50/50 dark:hover:bg-amber-500/5 cursor-pointer text-center">
+                    <div class="w-12 h-12 rounded-xl bg-amber-100 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center text-2xl transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-110"
+                        x-html="uploadIcon"></div>
+                    <div class="font-semibold text-slate-800 dark:text-slate-100">
+                        Click to select an image
                     </div>
-                    <ul class="overflow-auto max-h-48">
-                        <template x-if="recentImages.imagesList.length === 0">
-                            <li class="text-center">No recent images found.</li>
-                        </template>
+                    <div class="text-xs text-slate-500 dark:text-slate-400">
+                        or drag &amp; drop, or press <kbd class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-mono text-[11px]">Ctrl+V</kbd> to paste
+                    </div>
+                </label>
 
+                <!-- Divider -->
+                <div class="relative flex items-center my-5">
+                    <div class="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
+                    <span class="mx-3 text-xs font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500">or load from URL</span>
+                    <div class="flex-grow border-t border-slate-200 dark:border-slate-800"></div>
+                </div>
+
+                <!-- URL Input Row -->
+                <form @submit.prevent="loadImageFromUrl()" class="flex items-stretch gap-2">
+                    <div class="relative flex-grow">
+                        <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400 text-base" x-html="linkIcon"></span>
+                        <input x-ref="inputUrl"
+                            x-model="urlInput"
+                            type="text"
+                            inputmode="url"
+                            placeholder="https://example.com/photo.jpg"
+                            class="w-full h-10 pl-9 pr-3 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-400/60 focus:border-amber-400 transition-all" />
+                    </div>
+                    <button type="submit"
+                        x-show="urlInput.trim().length > 0"
+                        class="btn-interactive btn-shine h-10 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold shadow-sm shadow-amber-500/25 shrink-0">
+                        Load
+                    </button>
+                    <button type="button"
+                        @click="fetchImageFromPasteButton()"
+                        title="Paste image or URL from clipboard"
+                        class="btn-interactive h-10 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-sm font-medium inline-flex items-center gap-1.5 shadow-sm shrink-0">
+                        <span class="text-base" x-html="clipboardIcon"></span>
+                        <span>Paste</span>
+                    </button>
+                </form>
+
+                <!-- Loading indicator -->
+                <div x-show="_inputImage.status === 'loading'"
+                    x-transition:enter="transition ease-out duration-200"
+                    x-transition:enter-start="opacity-0 -translate-y-1"
+                    x-transition:enter-end="opacity-100 translate-y-0"
+                    class="mt-4 flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 text-sm font-medium">
+                    <span class="animate-spin text-base" x-html="spinnerIcon"></span>
+                    <span>Loading image...</span>
+                </div>
+
+                <!-- Error alert -->
+                <div x-show="_inputImage.status === 'error'"
+                    x-transition:enter="transition ease-out duration-200"
+                    x-transition:enter-start="opacity-0 scale-95"
+                    x-transition:enter-end="opacity-100 scale-100"
+                    class="mt-4 flex items-start justify-between gap-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-200 px-4 py-3 rounded-xl text-sm"
+                    role="alert">
+                    <div>
+                        <span class="font-semibold">Unable to load image: </span>
+                        <span x-text="_inputImage.error || 'There was an error processing your request.'"></span>
+                    </div>
+                    <button type="button"
+                        @click="_inputImage.status = 'idle'"
+                        class="text-rose-500 hover:text-rose-700 dark:hover:text-rose-100 transition-colors text-lg shrink-0"
+                        x-html="closeIcon"></button>
+                </div>
+
+                <!-- Recent Local Files -->
+                <div x-show="recentImages.imagesList.length > 0"
+                    x-transition:enter="transition ease-out duration-300"
+                    x-transition:enter-start="opacity-0 translate-y-2"
+                    x-transition:enter-end="opacity-100 translate-y-0"
+                    class="mt-6 pt-5 border-t border-slate-200/80 dark:border-slate-800">
+                    <div class="flex justify-between items-center mb-3">
+                        <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            <span>Recent Local Images</span>
+                            <span class="px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px]"
+                                x-text="recentImages.imagesList.length"></span>
+                        </div>
+                        <button type="button"
+                            @click="handleRemoveAllImages()"
+                            class="btn-interactive inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500 hover:text-white dark:hover:bg-rose-600 dark:hover:text-white">
+                            <span class="text-sm" x-html="trashIcon"></span>
+                            <span>Clear All</span>
+                        </button>
+                    </div>
+
+                    <ul class="space-y-1.5 overflow-y-auto max-h-52 pr-1 custom-scrollbar">
                         <template x-for="image in recentImages.imagesList" :key="image.id">
                             <li @click="loadImageFromId(image.id)"
-                                class="flex even:bg-black/5 odd:bg-white/5 mb-0.5 dark:text-stone-300 items-stretch hover:bg-gray-200 dark:hover:bg-gray-700 justify-between cursor-pointer">
-                                <div class="flex items-center">
-                                    <img class="w-[50px] h-[50px] object-contain"
-                                        :src="URL.createObjectURL(image?.dataBlobThumbnail ?? image?.dataBlob)" />
-                                    <div class="ms-1 text-sm">
-                                        <div class="font-semibold" x-text="image.create_at_moment"></div>
+                                class="group flex items-center justify-between gap-3 p-1.5 pr-2 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 hover:bg-amber-50/80 dark:hover:bg-slate-800 border border-transparent hover:border-amber-300/60 dark:hover:border-amber-500/40 cursor-pointer transition-all duration-200">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-12 h-12 rounded-lg overflow-hidden bg-slate-200/70 dark:bg-slate-900 shrink-0 flex items-center justify-center border border-slate-200/60 dark:border-slate-700/60">
+                                        <img class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
+                                            :src="image._thumbUrl"
+                                            alt="Recent image thumbnail" />
+                                    </div>
+                                    <div class="min-w-0">
+                                        <div class="text-sm font-medium text-slate-800 dark:text-slate-100 truncate"
+                                            x-text="image.name || image.create_at_moment"></div>
+                                        <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                                            <span x-text="image.create_at_moment"></span>
+                                            <template x-if="image.dimensionsText">
+                                                <span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700/80 text-slate-600 dark:text-slate-300"
+                                                    x-text="image.dimensionsText"></span>
+                                            </template>
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="border-s-2 rounded dark:border-s-slate-800 text-red-500 hover:bg-red-500 hover:text-white flex items-center"
-                                    @click="event.stopPropagation();handleRemoveImage(image.id);">
-                                    <span class="text-2xl px-1" x-html="removeIcon"></span>
-                                </div>
+                                <button type="button"
+                                    title="Remove from history"
+                                    @click.stop="handleRemoveImage(image.id)"
+                                    class="tool-btn w-8 h-8 text-slate-400 hover:text-white hover:bg-rose-500 opacity-70 group-hover:opacity-100 shrink-0">
+                                    <span class="text-sm" x-html="trashIcon"></span>
+                                </button>
                             </li>
                         </template>
-
                     </ul>
                 </div>
+            </div>
+        </section>
 
+        <!-- Footer -->
+        <footer class="relative z-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-slate-500 dark:text-slate-400 backdrop-blur-sm px-4 py-2 rounded-full bg-white/60 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/70">
+            <div class="inline-flex items-center gap-1">
+                <span>Developed by</span>
+                <a target="_blank" rel="noopener noreferrer"
+                    class="font-semibold text-slate-700 dark:text-slate-200 hover:text-amber-500 dark:hover:text-amber-400 inline-flex items-center gap-1 transition-colors"
+                    href="https://github.com/artanvrajolli">
+                    <span>Artan Vrajolli</span>
+                    <span class="text-xs" x-html="externalLinkIcon"></span>
+                </a>
+            </div>
+            <span class="text-slate-300 dark:text-slate-700">•</span>
+            <button type="button"
+                @click="technologies.show = true"
+                class="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200 hover:text-amber-500 dark:hover:text-amber-400 transition-colors cursor-pointer">
+                <span class="text-sm" x-html="codeIcon"></span>
+                <span>Technologies Used</span>
+            </button>
+        </footer>
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- EDITOR / CROPPER VIEW                                     -->
+    <!-- ========================================================= -->
+    <div x-cloak
+        x-show="_hasImage"
+        x-transition:enter="transition ease-out duration-300"
+        x-transition:enter-start="opacity-0"
+        x-transition:enter-end="opacity-100"
+        x-transition:leave="transition ease-in duration-200"
+        x-transition:leave-start="opacity-100"
+        x-transition:leave-end="opacity-0"
+        class="fixed inset-0 z-20 h-[100svh] w-screen overflow-hidden flex flex-col bg-slate-950">
+
+        <!-- Top Editor Toolbar -->
+        <header class="z-30 w-full bg-slate-900/95 border-b border-slate-800/90 backdrop-blur-md px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+            <!-- Left: Back + Brand + Live Crop Dimensions -->
+            <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+                <button type="button"
+                    @click="removeImage(true)"
+                    title="Back to upload (Esc)"
+                    class="btn-interactive inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-500/90 text-slate-200 hover:text-white text-sm font-medium border border-slate-700/80 hover:border-rose-400/50">
+                    <span class="text-base" x-html="backIcon"></span>
+                    <span class="hidden sm:inline">Back</span>
+                </button>
+
+                <div class="hidden md:flex items-center gap-2 min-w-0">
+                    <span class="font-bold text-sm text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-yellow-300">SmartCrop</span>
+                    <span class="text-slate-700">|</span>
+                    <span class="text-xs font-mono text-slate-300 bg-slate-800/90 border border-slate-700/70 px-2 py-1 rounded-lg whitespace-nowrap"
+                        title="Current selection size in pixels">
+                        <span class="text-amber-400 font-semibold" x-text="cropMetrics.width"></span>
+                        <span class="text-slate-500 mx-0.5">×</span>
+                        <span class="text-amber-400 font-semibold" x-text="cropMetrics.height"></span>
+                        <span class="text-slate-500 ml-0.5">px</span>
+                    </span>
+                </div>
             </div>
 
-            <div class="flex flex-col items-center">
-                <div class=" backdrop-blur-sm bg-white dark:bg-gray-700 rounded-full ">
-                    <a class="flex justify-center text-xl">
-                        <span @click="theme = theme == 'dark' ? 'light' : 'dark' "
-                            class="inline-flex border-zinc-300 dark:border-stone-500 border rounded-full px-1.5 py-1 cursor-pointer">
-                            <span x-html="moonIcon" class="text-slate-800  rounded-full"></span>
-                            <span x-html="sunIcon" class="text-yellow-400  rounded-full"></span>
+            <!-- Right: AI Objects Toggle + Crop CTA + Theme & Shortcuts -->
+            <div class="flex items-center gap-2 relative">
+                <!-- AI Detection Pill -->
+                <div class="relative">
+                    <!-- Loading Model / Scanning -->
+                    <div x-show="detectObjects.status === 'loading_model' || detectObjects.status === 'detecting'"
+                        class="relative overflow-hidden inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800 border border-amber-500/30 text-amber-300 text-xs sm:text-sm font-medium">
+                        <span class="absolute inset-0 bg-gradient-to-r from-transparent via-amber-400/15 to-transparent animate-scan-line"></span>
+                        <span class="animate-spin text-sm relative z-10" x-html="spinnerIcon"></span>
+                        <span class="relative z-10 whitespace-nowrap"
+                            x-text="detectObjects.status === 'loading_model' ? 'Loading AI...' : 'Scanning...'"></span>
+                    </div>
+
+                    <!-- Detection Success Toggle Button -->
+                    <button type="button"
+                        x-show="detectObjects.status === 'success'"
+                        @click="detectObjects.panelOpen = !detectObjects.panelOpen"
+                        class="btn-interactive inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border"
+                        :class="detectObjects.objectsList.length > 0
+                            ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-300'
+                            : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-400'">
+                        <span class="text-sm" x-html="sparkleIcon"></span>
+                        <span class="whitespace-nowrap">
+                            <span x-text="detectObjects.objectsList.length"></span>
+                            <span class="hidden sm:inline" x-text="detectObjects.objectsList.length === 1 ? ' Object' : ' Objects'"></span>
                         </span>
-                    </a>
-                </div>
-                <div class="flex justify-center items-center flex-col backdrop-blur-sm dark:text-stone-300 rounded">
-                    <div class="text-center">
-                        <span>DEVELOPED BY</span>
-                        <a target="_blank" class="font-semibold group hover:text-sky-500  inline-flex items-center"
-                            href="https://github.com/artanvrajolli">
-                            <span>Artan Vrajolli</span>
-                            <span class="ms-1  transition-all texl-2xl" x-html="externalLinkIcon"></span>
-                        </a>
-                    </div>
-                    <div class="flex">
-                        <div @click="technologies.show = !technologies.show"
-                            class="cursor-pointer hover:text-sky-500  flex items-center font-semibold">
-                            <span>Technologies</span>
-                            <span class="mx-1  transition-all texl-2xl" x-html="codeIcon"></span>
+                        <span class="text-xs transition-transform duration-200"
+                            :class="detectObjects.panelOpen ? 'rotate-180' : ''"
+                            x-html="chevronDownIcon"></span>
+                    </button>
+
+                    <!-- Detection Error Retry -->
+                    <button type="button"
+                        x-show="detectObjects.status === 'error'"
+                        @click="retryDetection()"
+                        :title="detectObjects.error || 'Click to retry object detection'"
+                        class="btn-interactive inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs sm:text-sm font-medium">
+                        <span class="text-sm" x-html="resetIcon"></span>
+                        <span>Retry AI</span>
+                    </button>
+
+                    <!-- Floating AI Detected Objects Dropdown Panel -->
+                    <div x-show="detectObjects.status === 'success' && detectObjects.panelOpen"
+                        @click.outside="detectObjects.panelOpen = false"
+                        x-transition:enter="transition ease-out duration-200"
+                        x-transition:enter-start="opacity-0 -translate-y-2 scale-95"
+                        x-transition:enter-end="opacity-100 translate-y-0 scale-100"
+                        x-transition:leave="transition ease-in duration-150"
+                        x-transition:leave-start="opacity-100 translate-y-0 scale-100"
+                        x-transition:leave-end="opacity-0 -translate-y-2 scale-95"
+                        class="absolute right-0 mt-2 w-64 sm:w-72 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-700/80 shadow-2xl shadow-black/60 overflow-hidden z-40">
+
+                        <div class="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between">
+                            <div class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                                <span class="text-amber-400" x-html="sparkleIcon"></span>
+                                <span>AI Detected Objects</span>
+                            </div>
+                            <button type="button" @click="detectObjects.panelOpen = false"
+                                class="text-slate-400 hover:text-white transition-colors" x-html="closeIcon"></button>
                         </div>
-                        <span class="font-normal me-1"> USED </span>
+
+                        <!-- Padding Margin Selector -->
+                        <div x-show="detectObjects.objectsList.length > 0"
+                            class="px-3.5 py-2 bg-slate-950/60 border-b border-slate-800/80 flex items-center justify-between gap-2 text-xs">
+                            <span class="text-slate-400">Box Margin</span>
+                            <div class="inline-flex items-center gap-1">
+                                <template x-for="pad in [0, 5, 10, 15]" :key="pad">
+                                    <button type="button"
+                                        @click="updatePadding(pad)"
+                                        class="px-2 py-0.5 rounded-md font-medium transition-colors"
+                                        :class="detectObjects.paddingPercent === pad
+                                            ? 'bg-amber-500 text-slate-950'
+                                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+                                        x-text="`${pad}%`"></button>
+                                </template>
+                            </div>
+                        </div>
+
+                        <div x-show="detectObjects.objectsList.length === 0"
+                            class="p-4 text-center text-xs text-slate-400">
+                            No common objects detected in this image. You can still crop freely!
+                        </div>
+
+                        <ul x-show="detectObjects.objectsList.length > 0"
+                            class="p-1.5 space-y-1 max-h-64 overflow-y-auto custom-scrollbar">
+                            <template x-for="(item, index) in detectObjects.objectsList" :key="index">
+                                <li>
+                                    <button type="button"
+                                        @click="setSelectedBox(index)"
+                                        class="w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl transition-all duration-150 group"
+                                        :class="detectObjects.selectedIndex === index
+                                            ? 'bg-amber-500/20 border border-amber-400/50 text-amber-200'
+                                            : 'hover:bg-slate-800 border border-transparent text-slate-200'">
+                                        <div class="flex items-center gap-2 min-w-0">
+                                            <span class="w-5 h-5 rounded-md text-[11px] font-mono font-semibold flex items-center justify-center shrink-0"
+                                                :class="detectObjects.selectedIndex === index
+                                                    ? 'bg-amber-400 text-slate-950'
+                                                    : 'bg-slate-800 text-slate-400 group-hover:text-amber-300'"
+                                                x-text="index < 9 ? index + 1 : '•'"></span>
+                                            <span class="text-sky-400 shrink-0" x-html="boundingBoxIcon"></span>
+                                            <span class="text-sm font-medium capitalize truncate" x-text="item.class"></span>
+                                        </div>
+                                        <span class="text-xs font-mono px-1.5 py-0.5 rounded-md shrink-0"
+                                            :class="item.score >= 0.75
+                                                ? 'bg-emerald-500/20 text-emerald-300'
+                                                : 'bg-slate-800 text-slate-400'"
+                                            x-text="`${Math.round((item.score || 0) * 100)}%`"></span>
+                                    </button>
+                                </li>
+                            </template>
+                        </ul>
                     </div>
                 </div>
 
+                <!-- Crop Primary Action Button -->
+                <button type="button"
+                    :disabled="croppedData.status !== 'idle'"
+                    @click="handleCropButton()"
+                    title="Crop selection (Enter)"
+                    class="btn-interactive btn-shine inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/25 disabled:opacity-50 disabled:pointer-events-none">
+                    <span x-show="croppedData.status === 'loading'" class="animate-spin text-base" x-html="spinnerIcon"></span>
+                    <span x-show="croppedData.status === 'idle'" class="text-base" x-html="cropIcon"></span>
+                    <span>CROP</span>
+                </button>
+
+                <!-- Shortcuts Button -->
+                <button type="button"
+                    @click="showShortcuts = true"
+                    title="Keyboard shortcuts (?)"
+                    class="hidden sm:inline-flex tool-btn w-9 h-9 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-400 border border-slate-700/80">
+                    <span class="text-base" x-html="keyboardIcon"></span>
+                </button>
             </div>
+        </header>
+
+        <!-- Cropper Workspace Canvas -->
+        <div id="container-image-cropper" class="relative flex-grow w-full min-h-0 bg-slate-950 flex items-center justify-center overflow-hidden">
+            <img class="block max-w-full" x-ref="imageRef" crossorigin="anonymous" id="image" alt="Image to crop">
+
+            <!-- Mobile live dimensions pill -->
+            <div class="md:hidden pointer-events-none absolute top-3 left-3 z-20 px-2.5 py-1 rounded-lg bg-slate-900/80 backdrop-blur-md border border-slate-700/70 text-[11px] font-mono text-slate-200">
+                <span class="text-amber-400 font-semibold" x-text="cropMetrics.width"></span>
+                <span class="text-slate-500">×</span>
+                <span class="text-amber-400 font-semibold" x-text="cropMetrics.height"></span>
+                <span class="text-slate-400">px</span>
+            </div>
+        </div>
+
+        <!-- Bottom Transform & Aspect Ratio Bar -->
+        <footer class="z-20 w-full bg-slate-900/95 border-t border-slate-800/90 backdrop-blur-md px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <!-- Aspect Ratio Presets -->
+            <div class="flex items-center gap-1 overflow-x-auto custom-scrollbar py-0.5">
+                <span class="hidden lg:inline text-[11px] font-semibold uppercase tracking-wider text-slate-500 mr-1.5">Ratio</span>
+                <template x-for="preset in aspectRatios" :key="preset.label">
+                    <button type="button"
+                        @click="setAspectRatio(preset)"
+                        class="tool-btn px-2.5 h-8 text-xs font-semibold whitespace-nowrap border"
+                        :class="activeAspectRatio === preset.label
+                            ? 'bg-amber-500/20 border-amber-400/70 text-amber-300 shadow-sm'
+                            : 'bg-slate-800/80 border-slate-700/60 text-slate-300 hover:bg-slate-800 hover:text-white'"
+                        x-text="preset.label"></button>
+                </template>
+            </div>
+
+            <!-- Transform Controls -->
+            <div class="flex items-center gap-1 ml-auto">
+                <button type="button" @click="rotate(-90)" title="Rotate left 90° ([)"
+                    class="tool-btn w-8 h-8 bg-slate-800/80 hover:bg-slate-700 text-slate-200 hover:text-amber-300 border border-slate-700/60">
+                    <span class="text-sm" x-html="rotateLeftIcon"></span>
+                </button>
+                <button type="button" @click="rotate(90)" title="Rotate right 90° (])"
+                    class="tool-btn w-8 h-8 bg-slate-800/80 hover:bg-slate-700 text-slate-200 hover:text-amber-300 border border-slate-700/60">
+                    <span class="text-sm" x-html="rotateRightIcon"></span>
+                </button>
+
+                <span class="w-px h-5 bg-slate-800 mx-0.5"></span>
+
+                <button type="button" @click="flipX()" title="Flip horizontal (H)"
+                    class="tool-btn w-8 h-8 border"
+                    :class="scaleX === -1 ? 'bg-amber-500/20 border-amber-400/60 text-amber-300' : 'bg-slate-800/80 hover:bg-slate-700 text-slate-200 hover:text-amber-300 border-slate-700/60'">
+                    <span class="text-sm" x-html="flipHIcon"></span>
+                </button>
+                <button type="button" @click="flipY()" title="Flip vertical (V)"
+                    class="tool-btn w-8 h-8 border"
+                    :class="scaleY === -1 ? 'bg-amber-500/20 border-amber-400/60 text-amber-300' : 'bg-slate-800/80 hover:bg-slate-700 text-slate-200 hover:text-amber-300 border-slate-700/60'">
+                    <span class="text-sm" x-html="flipVIcon"></span>
+                </button>
+
+                <span class="w-px h-5 bg-slate-800 mx-0.5"></span>
+
+                <button type="button" @click="zoom(-0.15)" title="Zoom out (-)"
+                    class="tool-btn w-8 h-8 bg-slate-800/80 hover:bg-slate-700 text-slate-200 hover:text-amber-300 border border-slate-700/60">
+                    <span class="text-sm" x-html="zoomOutIcon"></span>
+                </button>
+                <button type="button" @click="zoom(0.15)" title="Zoom in (+)"
+                    class="tool-btn w-8 h-8 bg-slate-800/80 hover:bg-slate-700 text-slate-200 hover:text-amber-300 border border-slate-700/60">
+                    <span class="text-sm" x-html="zoomInIcon"></span>
+                </button>
+
+                <span class="w-px h-5 bg-slate-800 mx-0.5"></span>
+
+                <button type="button" @click="resetCrop()" title="Reset crop & transforms (R)"
+                    class="tool-btn px-2.5 h-8 gap-1.5 bg-slate-800/80 hover:bg-slate-700 text-slate-200 hover:text-amber-300 border border-slate-700/60 text-xs font-medium">
+                    <span class="text-sm" x-html="resetIcon"></span>
+                    <span class="hidden sm:inline">Reset</span>
+                </button>
+            </div>
+        </footer>
     </div>
 
+    <!-- ========================================================= -->
+    <!-- MODAL: CROPPED IMAGE EXPORT                               -->
+    <!-- ========================================================= -->
+    <div x-cloak
+        x-show="croppedData.modal === 'show'"
+        x-transition:enter="transition ease-out duration-200"
+        x-transition:enter-start="opacity-0"
+        x-transition:enter-end="opacity-100"
+        x-transition:leave="transition ease-in duration-150"
+        x-transition:leave-start="opacity-100"
+        x-transition:leave-end="opacity-0"
+        class="fixed z-50 inset-0 overflow-y-auto flex items-center justify-center p-4">
 
-    <!-- start line Modal for Technologies used -->
-    <div x-show="technologies.show" class="fixed flex items-center justify-center inset-0 ">
-        <div @click="technologies.show = false" class="backdrop-blur-sm absolute h-full w-full"></div>
-        <div class="relative z-50 p-2 dark:bg-slate-700 dark:text-stone-300 bg-white border shadow-md rounded">
-            <div class="absolute -top-3 -right-3">
-                <span @click="technologies.show = false"
-                    class="text-rose-500 relative before:absolute before:inset-2 before:bg-white isolate before:-z-10 cursor-pointer text-3xl "
-                    x-html="removeIcon"></span>
+        <!-- Backdrop -->
+        <div @click="handleCloseCropModal()" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm"></div>
+
+        <!-- Dialog -->
+        <div x-show="croppedData.modal === 'show'"
+            x-transition:enter="transition ease-out duration-300"
+            x-transition:enter-start="opacity-0 scale-95 translate-y-3"
+            x-transition:enter-end="opacity-100 scale-100 translate-y-0"
+            x-transition:leave="transition ease-in duration-150"
+            x-transition:leave-start="opacity-100 scale-100 translate-y-0"
+            x-transition:leave-end="opacity-0 scale-95 translate-y-2"
+            class="relative z-10 w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92svh]">
+
+            <!-- Modal Header -->
+            <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center text-base" x-html="cropIcon"></span>
+                    <div>
+                        <h2 class="text-sm font-bold text-slate-900 dark:text-white leading-tight">Export Cropped Image</h2>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                            <span x-text="croppedData.size.width"></span> × <span x-text="croppedData.size.height"></span> px
+                            <span class="mx-1">•</span>
+                            <span class="text-amber-600 dark:text-amber-400 font-semibold" x-text="croppedData.fileSizeText"></span>
+                        </p>
+                    </div>
+                </div>
+                <button type="button" @click="handleCloseCropModal()"
+                    class="tool-btn w-8 h-8 text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 text-lg"
+                    x-html="closeIcon"></button>
             </div>
-            <div class="text-center font-semibold" x-text="technologies.header.title"></div>
-            <ul>
-                <template x-for="t,index in technologies.list">
-                    <li @click="window.open(t.url, '_blank')" x-bind:data-info="t.usedFor" x-show="!t?.type"
-                        class="cursor-pointer group before:text-center before:hidden hover:before:block before:content-[attr(data-info)] before:text-sm before:left-0 before:right-0 before:bg-white before:mt-1 before:border before:top-full before:absolute before:p-1 dark:before:bg-slate-700 before:rounded-sm flex items-center">
-                        <img :src="`./image/${t.image}`" :alt="t.name" class=" w-[35px] h-[35px] me-1 object-contain" />
-                        <div x-text="t.name"></div>
-                        <div class="invisible ps-4 transition-opacity group-hover:visible cursor-help  ms-auto text-lg"
-                            x-html="externalLinkIcon"></div>
+
+            <!-- Image Preview -->
+            <div class="relative checkerboard-bg flex items-center justify-center p-4 overflow-hidden flex-grow min-h-[200px]">
+                <img class="max-w-full max-h-[44svh] object-contain rounded-lg shadow-md"
+                    src="#" alt="Cropped preview" x-ref="croppedImage" />
+            </div>
+
+            <!-- Format & Quality Controls -->
+            <div class="px-5 py-3.5 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <!-- Format Selector -->
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Format</span>
+                        <div class="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700/70">
+                            <template x-for="fmt in exportFormats" :key="fmt.mime">
+                                <button type="button"
+                                    @click="setExportFormat(fmt.mime)"
+                                    class="px-3 py-1 rounded-lg text-xs font-semibold transition-all duration-150"
+                                    :class="croppedData.format === fmt.mime
+                                        ? 'bg-white dark:bg-slate-700 text-amber-600 dark:text-amber-400 shadow-sm'
+                                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'"
+                                    x-text="fmt.label"></button>
+                            </template>
+                        </div>
+                    </div>
+
+                    <!-- Quality Slider (JPEG / WebP) -->
+                    <div x-show="croppedData.format !== 'image/png'"
+                        x-transition:enter="transition ease-out duration-150"
+                        x-transition:enter-start="opacity-0"
+                        x-transition:enter-end="opacity-100"
+                        class="flex items-center gap-3 flex-grow max-w-xs">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap">Quality</span>
+                        <input type="range" min="15" max="100" step="1"
+                            x-model.number="croppedData.quality"
+                            @input="onQualityInput()"
+                            class="quality-slider flex-grow cursor-pointer" />
+                        <span class="text-xs font-mono font-semibold w-9 text-right text-slate-700 dark:text-slate-200"
+                            x-text="`${croppedData.quality}%`"></span>
+                    </div>
+                </div>
+
+                <!-- Imgur Result Link Banner -->
+                <div x-show="uploadInfo.imgur"
+                    x-transition:enter="transition ease-out duration-200"
+                    x-transition:enter-start="opacity-0 -translate-y-1"
+                    x-transition:enter-end="opacity-100 translate-y-0"
+                    class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/30">
+                    <span class="text-xs font-mono text-sky-700 dark:text-sky-300 truncate" x-text="uploadInfo.imgur"></span>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" @click="copyImgurUrl()"
+                            class="btn-interactive inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">
+                            <span x-html="uploadInfo.copiedUrl ? checkIcon : copyIcon"></span>
+                            <span x-text="uploadInfo.copiedUrl ? 'Copied' : 'Copy'"></span>
+                        </button>
+                        <a :href="uploadInfo.imgur" target="_blank" rel="noopener noreferrer"
+                            title="Open Imgur link in new tab"
+                            class="tool-btn w-7 h-7 bg-white dark:bg-slate-800 border border-sky-200 dark:border-slate-700 text-sky-600 dark:text-sky-400">
+                            <span class="text-xs" x-html="externalLinkIcon"></span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Imgur Error Banner -->
+                <div x-show="uploadInfo.status === 'error' && uploadInfo.errorMessage"
+                    class="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs"
+                    x-text="uploadInfo.errorMessage"></div>
+
+                <!-- Action Buttons -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div class="flex items-center gap-2">
+                        <button type="button"
+                            @click="downloadCroppedImage()"
+                            title="Download cropped image (D)"
+                            class="btn-interactive btn-shine inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold shadow-md shadow-emerald-600/20">
+                            <span class="text-base" x-html="downloadIcon"></span>
+                            <span>Download</span>
+                        </button>
+
+                        <button type="button"
+                            @click="copyCroppedImage()"
+                            title="Copy image to clipboard (C)"
+                            class="btn-interactive inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-200/90 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-sm font-semibold border border-slate-300/70 dark:border-slate-700">
+                            <span class="text-base" :class="croppedData.copiedImage ? 'text-emerald-500' : ''"
+                                x-html="croppedData.copiedImage ? checkIcon : copyIcon"></span>
+                            <span x-text="croppedData.copiedImage ? 'Copied!' : 'Copy Image'"></span>
+                        </button>
+                    </div>
+
+                    <button type="button"
+                        :disabled="uploadInfo.status === 'loading'"
+                        @click="uploadImageImgur()"
+                        class="btn-interactive inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold shadow-md shadow-sky-600/20 disabled:opacity-60 disabled:pointer-events-none">
+                        <span x-show="uploadInfo.status === 'loading'" class="animate-spin text-base" x-html="spinnerIcon"></span>
+                        <span x-show="uploadInfo.status !== 'loading'" class="text-base" x-html="uploadIcon"></span>
+                        <span x-text="uploadInfo.status === 'loading' ? 'Uploading...' : 'Upload to Imgur'"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL: TECHNOLOGIES USED                                  -->
+    <!-- ========================================================= -->
+    <div x-cloak
+        x-show="technologies.show"
+        x-transition:enter="transition ease-out duration-200"
+        x-transition:enter-start="opacity-0"
+        x-transition:enter-end="opacity-100"
+        x-transition:leave="transition ease-in duration-150"
+        x-transition:leave-start="opacity-100"
+        x-transition:leave-end="opacity-0"
+        class="fixed z-50 inset-0 flex items-center justify-center p-4">
+
+        <div @click="technologies.show = false" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"></div>
+
+        <div x-show="technologies.show"
+            x-transition:enter="transition ease-out duration-300"
+            x-transition:enter-start="opacity-0 scale-95 translate-y-3"
+            x-transition:enter-end="opacity-100 scale-100 translate-y-0"
+            x-transition:leave="transition ease-in duration-150"
+            x-transition:leave-start="opacity-100 scale-100 translate-y-0"
+            x-transition:leave-end="opacity-0 scale-95 translate-y-2"
+            class="relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+
+            <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
+                    <span class="text-amber-500 text-lg" x-html="codeIcon"></span>
+                    <span x-text="technologies.header.title"></span>
+                </div>
+                <button type="button" @click="technologies.show = false"
+                    class="tool-btn w-8 h-8 text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 text-lg"
+                    x-html="closeIcon"></button>
+            </div>
+
+            <ul class="p-3 space-y-1.5 max-h-[70svh] overflow-y-auto custom-scrollbar">
+                <template x-for="t in technologies.list" :key="t.name">
+                    <li>
+                        <a :href="t.url" target="_blank" rel="noopener noreferrer"
+                            class="group flex items-center gap-3 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 border border-transparent hover:border-slate-200 dark:hover:border-slate-700/70 transition-all duration-150">
+                            <div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center p-1.5 shrink-0 transition-transform duration-200 group-hover:scale-110">
+                                <img :src="`./image/${t.image}`" :alt="t.name" class="w-full h-full object-contain" />
+                            </div>
+                            <div class="min-w-0 flex-grow">
+                                <div class="text-sm font-semibold text-slate-800 dark:text-slate-100 group-hover:text-amber-500 dark:group-hover:text-amber-400 transition-colors"
+                                    x-text="t.name"></div>
+                                <div class="text-xs text-slate-500 dark:text-slate-400 leading-snug"
+                                    x-text="t.usedFor"></div>
+                            </div>
+                            <span class="text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity text-sm shrink-0"
+                                x-html="externalLinkIcon"></span>
+                        </a>
                     </li>
                 </template>
             </ul>
         </div>
     </div>
-    <!-- end line Modal for Technologies used -->
 
+    <!-- ========================================================= -->
+    <!-- MODAL: KEYBOARD SHORTCUTS                                 -->
+    <!-- ========================================================= -->
+    <div x-cloak
+        x-show="showShortcuts"
+        x-transition:enter="transition ease-out duration-200"
+        x-transition:enter-start="opacity-0"
+        x-transition:enter-end="opacity-100"
+        x-transition:leave="transition ease-in duration-150"
+        x-transition:leave-start="opacity-100"
+        x-transition:leave-end="opacity-0"
+        class="fixed z-50 inset-0 flex items-center justify-center p-4">
 
+        <div @click="showShortcuts = false" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"></div>
 
-    <div x-show="croppedData.modal === 'show'" class="fixed z-50 inset-0 overflow-y-auto  backdrop-blur">
-        <div class="flex items-center justify-center min-h-screen">
-            <div @click="handleCloseCropModal" class="fixed inset-0 bg-gray-500 opacity-75"></div>
-            <div class="bg-white rounded-lg overflow-hidden shadow-xl">
-                <div class="relative max-h-screen flex flex-col">
-                    <div class="relative bg-white flex-shrink">
-                        <img style="background-image: radial-gradient(#dbdbdb 1px, transparent 0); background-size: 20px 20px; background-position: -19px -19px;"
-                            class="max-w-full w-full min-w-[300px] border border-dashed max-h-[500px] object-contain"
-                            src="#" alt="cropped image" x-ref="croppedImage" />
-                        <div class="absolute italic font-medium bottom-0 right-0 backdrop-blur bg-white/75 px-1">
-                            <span x-text="croppedData.size.width"></span>
-                            <span class="font-regular">x</span>
-                            <span x-text="croppedData.size.height"></span>
-                        </div>
-                        <div class="absolute bottom-0 left-0">
-                            <span class="[&.data-copied]:before:content-['COPIED'] empty:hidden bg-black/50 px-2 text-white -translate-x-1 before:bg-white/75 w-full before:text-sm before:duration-2500 before:transition-opacity before:px-1 before:rounded before:opacity-0 hover:before:opacity-100 before:left-1/2 before:-translate-x-1/2 cursor-pointer before:absolute before:bottom-full  relative empty:before:content-[''] before:content-['COPY'] mx-2 hover:text-sky-500"
-                            @click="copyToClipboard(event)" x-text="uploadInfo.imgur"></span>
-                        </div>
+        <div x-show="showShortcuts"
+            x-transition:enter="transition ease-out duration-300"
+            x-transition:enter-start="opacity-0 scale-95 translate-y-3"
+            x-transition:enter-end="opacity-100 scale-100 translate-y-0"
+            x-transition:leave="transition ease-in duration-150"
+            x-transition:leave-start="opacity-100 scale-100 translate-y-0"
+            x-transition:leave-end="opacity-0 scale-95 translate-y-2"
+            class="relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+
+            <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
+                    <span class="text-amber-500 text-lg" x-html="keyboardIcon"></span>
+                    <span>Keyboard Shortcuts</span>
+                </div>
+                <button type="button" @click="showShortcuts = false"
+                    class="tool-btn w-8 h-8 text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 text-lg"
+                    x-html="closeIcon"></button>
+            </div>
+
+            <div class="p-4 space-y-2 text-sm">
+                <div class="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/80">
+                    <span class="text-slate-600 dark:text-slate-300">Crop current selection</span>
+                    <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">Enter</kbd>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/80">
+                    <span class="text-slate-600 dark:text-slate-300">Snap to AI detected object #1–#9</span>
+                    <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">1 – 9</kbd>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/80">
+                    <span class="text-slate-600 dark:text-slate-300">Rotate left / right 90°</span>
+                    <div class="flex gap-1">
+                        <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">[</kbd>
+                        <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">]</kbd>
                     </div>
-                    <hr />
-                    <div class="flex justify-between flex-wrap">
-                        <button @click="downloadCroppedImage"
-                            class="bg-green-500 hover:bg-green-700 text-white font-regular py-1 px-4 rounded disabled:opacity-50 disabled:pointer-events-none">
-                            Download
-                        </button>
-
-                        <div class="flex items-center">
-                            
-                            <span class="mx-2 animate-spin" x-show="uploadInfo.status === 'loading'"
-                                x-html="spinnerIcon">Uploading...</span>
-                            <button x-bind:disabled="uploadInfo.status === 'loading'" @click="uploadImageImgur"
-                                class=" bg-blue-500 hover:bg-blue-700 text-white font-bold py-1 px-4 rounded disabled:opacity-50 disabled:pointer-events-none">
-                                <span class="flex items-center" x-show="uploadInfo.status == 'idle'">
-                                    <span class="text-xl me-1" x-html="uploadIcon"></span>
-                                    Imgur
-                                </span>
-                                <span class="animate-pulse" x-show="uploadInfo.status === 'loading'">. . .</span>
-                            </button>
-                        </div>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/80">
+                    <span class="text-slate-600 dark:text-slate-300">Flip horizontal / vertical</span>
+                    <div class="flex gap-1">
+                        <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">H</kbd>
+                        <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">V</kbd>
                     </div>
-                    <div @click="handleCloseCropModal"
-                        class="cursor-pointer bg-white absolute rounded-full top-0 right-0 text-2xl text-red-600 z-50" x-html="removeIcon">
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/80">
+                    <span class="text-slate-600 dark:text-slate-300">Zoom in / out</span>
+                    <div class="flex gap-1">
+                        <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">+</kbd>
+                        <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">-</kbd>
                     </div>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/80">
+                    <span class="text-slate-600 dark:text-slate-300">Reset crop &amp; transforms</span>
+                    <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">R</kbd>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/80">
+                    <span class="text-slate-600 dark:text-slate-300">Download / Copy (in export modal)</span>
+                    <div class="flex gap-1">
+                        <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">D</kbd>
+                        <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">C</kbd>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between py-1.5">
+                    <span class="text-slate-600 dark:text-slate-300">Close modal or go back</span>
+                    <kbd class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs">Esc</kbd>
                 </div>
             </div>
         </div>
     </div>
 
-    <div class="h-screen overflow-hidden flex flex-col" x-show="_hasImage">
-        <div class="w-screen flex bg-gray-700 items-center">
-            <div class="container mx-auto flex  z-10">
-                <div class="flex items-center ms-2 justify-center text-red-500 hover:bg-red-500 hover:text-white cursor-pointer text-3xl  relative
-                    before:absolute before:bg-white before:inset-1.5     before:-z-10 before:rounded-full
-                " x-html="removeIcon" @click="removeImage(true)"></div>
-                <div class="ms-auto relative inline-flex items-center text-white">
-                    <div class="bg-gray-700 text-white me-2">
-                        <div class="container flex justify-between mx-auto">
-                            <span></span>
-                            <div class="flex items-center">
-                                <button :disabled="croppedData.status != 'idle'" @click="handleCropButton"
-                                    class="flex h-8 px-2 items-center bg-blue-600 hover:bg-blue-700 text-white font-semibold  disabled:opacity-50 disabled:pointer-events-none">
-                                    <span x-show="croppedData.status == 'loading'" class="animate-spin me-1"
-                                        x-html="spinnerIcon"></span>
-                                    <span x-html="cropIcon" class="me-1 text-2xl"
-                                        x-show="croppedData.status == 'idle'"></span>
-                                    CROP
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <span class="cursor-pointer select-none">
-                        <span x-text="detectObjects.objectsList.length"
-                            class="before:content-['Detected'] before:me-1 inline-flex items-center px-1.5 py-0.25 rounded-md text-sm font-medium bg-green-100 text-green-800"
-                            x-show="detectObjects.status === 'success'">
-                        </span>
-                    </span>
-
-                    <span class="ms-1" x-show="detectObjects.status === 'loading'">Detecting.</span>
-                    <span x-show="detectObjects.status === 'failed'">[Error detected]</span>
-                    <span class="absolute bottom-0 z-10 translate-y-full right-0">
-                        <ul class="bg-white/75 text-black not:empty:p-4 rounded-sm">
-                            <template x-if="detectObjects.status === 'success'">
-                                <template x-if="detectObjects.objectsList.length > 0">
-                                    <template x-for="(item, index) in detectObjects.objectsList" :key="index">
-                                        <li class="cursor-pointer flex items-center hover:bg-black/75 hover:text-white"
-                                            @click="setSelectedBox(index)">
-                                            <span class="ps-1 text-sky-700" x-html="boundingBoxIcon"></span>
-                                            <span class="px-1" x-html="item.class">[class]</span>
-                                        </li>
-                                    </template>
-                                </template>
-                            </template>
-                        </ul>
-                    </span>
-
-                </div>
-            </div>
-        </div>
-        <div id="container-image-cropper" class="h-[50%] [&>*]:h-full [&.cropper-container]:h-full w-full flex-grow">
-            <img class="block max-w-full" x-ref="imageRef" x-on:load="handleImageLoaded(event);" crossorigin="anonymous"
-                id="image">
-        </div>
-    </div>
-
+    <script type="module" src="./script.js"></script>
 </body>
-<script type="module" src="./script.js"></script>
 
 </html>
