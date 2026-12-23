@@ -79,12 +79,7 @@
         </div>
 
         <!-- Top utility bar -->
-        <header class="relative z-10 w-full max-w-lg flex items-center justify-between animate-fade-in">
-            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-white/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70 backdrop-blur-md text-slate-600 dark:text-slate-300 shadow-sm">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>100% On-Device AI</span>
-            </div>
-
+        <header class="relative z-10 w-full max-w-lg flex items-center justify-end animate-fade-in">
             <div class="flex items-center gap-2">
                 <button type="button"
                     @click="showShortcuts = true"
@@ -172,7 +167,7 @@
                     </div>
                     <button type="submit"
                         x-show="urlInput.trim().length > 0"
-                        class="btn-interactive btn-shine h-10 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold shadow-sm shadow-amber-500/25 shrink-0">
+                        class="btn-interactive h-10 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold shadow-sm shadow-amber-500/25 shrink-0">
                         Load
                     </button>
                     <button type="button"
@@ -444,7 +439,7 @@
                     :disabled="croppedData.status !== 'idle'"
                     @click="handleCropButton()"
                     title="Crop selection (Enter)"
-                    class="btn-interactive btn-shine inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/25 disabled:opacity-50 disabled:pointer-events-none">
+                    class="btn-interactive inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm shadow-sm disabled:opacity-50 disabled:pointer-events-none">
                     <span x-show="croppedData.status === 'loading'" class="animate-spin text-base" x-html="spinnerIcon"></span>
                     <span x-show="croppedData.status === 'idle'" class="text-base" x-html="cropIcon"></span>
                     <span>CROP</span>
@@ -652,7 +647,7 @@
                         <button type="button"
                             @click="downloadCroppedImage()"
                             title="Download cropped image (D)"
-                            class="btn-interactive btn-shine inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold shadow-md shadow-emerald-600/20">
+                            class="btn-interactive inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold shadow-sm">
                             <span class="text-base" x-html="downloadIcon"></span>
                             <span>Download</span>
                         </button>
